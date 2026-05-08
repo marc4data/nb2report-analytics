@@ -1,0 +1,737 @@
+{# ── Recursive macros for arbitrary heading depth ───────────────────────── #}
+{% macro render_blocks(blocks) %}
+  {% for block in blocks %}
+    {% if block.kind == 'markdown' %}
+      {{ block.html }}
+    {% elif block.kind == 'html' %}
+      <div class="html-block">{{ block.html }}</div>
+    {% elif block.kind == 'figure' %}
+      <div class="figure-wrap">
+        {{ block.img_tag }}
+        {% if block.caption %}
+        <div class="figure-caption">{{ block.caption | e }}</div>
+        {% endif %}
+      </div>
+    {% elif block.kind == 'table' %}
+      <div class="table-wrap">
+        {{ block.html }}
+      </div>
+    {% endif %}
+  {% endfor %}
+{% endmacro %}
+
+{% macro render_section(section) %}
+  {% if section.level <= 3 %}
+    <div id="{{ section.anchor_id }}"
+         class="report-section level-{{ section.level }}{% if not section.has_callouts_recursive %} no-callouts{% endif %}">
+      <div class="section-header" onclick="toggleSection('{{ section.anchor_id }}', event)">
+        <span class="section-expand-icon" id="icon-{{ section.anchor_id }}">&#9658;</span>
+        <span class="section-title">{{ section.title | e }}</span>
+        <span class="hdr-nav-btns">
+          <a class="hdr-icon-btn" href="#report-top"
+             onclick="event.stopPropagation(); jumpTo('report-top'); return false;"
+             title="Top of report">&#8593;</a>
+        </span>
+      </div>
+      <div class="section-body" id="body-{{ section.anchor_id }}">
+        <div class="section-content">
+          {{ render_blocks(section.blocks) }}
+          {% for child in section.children %}{{ render_section(child) }}{% endfor %}
+        </div>
+      </div>
+    </div>
+  {% else %}
+    <div id="{{ section.anchor_id }}"
+         class="report-subsection level-{{ section.level }}{% if not section.has_callouts_recursive %} no-callouts{% endif %}">
+      <h{{ section.level }} class="subsection-title">{{ section.title | e }}</h{{ section.level }}>
+      <div class="subsection-content">
+        {{ render_blocks(section.blocks) }}
+        {% for child in section.children %}{{ render_section(child) }}{% endfor %}
+      </div>
+    </div>
+  {% endif %}
+{% endmacro %}
+
+{% macro render_toc_entry(item) %}
+  {% set has_children = item.children | length > 0 %}
+  {% set collapsible = has_children and item.level <= 3 %}
+  <div class="toc-entry level-{{ item.level }}{% if has_children %} has-children{% endif %}"
+       id="toc-{{ item.anchor_id }}">
+    <div class="toc-entry-header"
+         {% if collapsible %}onclick="tocToggle('{{ item.anchor_id }}', event)"{% endif %}>
+      <span class="toc-chevron{% if collapsible %} open{% endif %}"
+            {% if collapsible %}id="chev-{{ item.anchor_id }}"{% endif %}>{% if collapsible %}&#9658;{% endif %}</span>
+      <a href="#{{ item.anchor_id }}"
+         onclick="event.stopPropagation(); jumpTo('{{ item.anchor_id }}'); return false;"
+         title="{{ item.title | e }}">{{ item.title | e }}</a>
+    </div>
+    {% if has_children %}
+    <div class="toc-children" id="toc-children-{{ item.anchor_id }}">
+      {% for child in item.children %}{{ render_toc_entry(child) }}{% endfor %}
+    </div>
+    {% endif %}
+  </div>
+{% endmacro %}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ title | e }}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ── Reset & Base ─────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #4A5568;
+  background: #F7F8FA;
+  display: flex;
+  min-height: 100vh;
+}
+
+/* ── Color tokens ─────────────────────────────────────────────── */
+:root {
+  --navy:   #1E2F4D;
+  --slate:  #4A5568;
+  --teal:   #2B7A6F;
+  --light:  #F7F8FA;
+  --white:  #FFFFFF;
+  --border: #E2E8F0;
+  --sidebar-text:   #CBD5E0;
+  --sidebar-active: #81C7BD;
+  --warn-border: #B45309;
+  --warn-bg:     #FEF3C7;
+  --crit-border: #D62728;
+  --crit-bg:     #FEE2E2;
+  --info-border: #2B7A6F;
+  --info-bg:     #E8F3F1;
+}
+
+/* ── Sidebar ──────────────────────────────────────────────────── */
+#sidebar {
+  width: 240px;
+  min-width: 240px;
+  position: fixed;
+  top: 0; left: 0; bottom: 0;
+  background: var(--navy);
+  overflow-y: auto;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+}
+#sidebar-brand {
+  padding: 20px 16px 12px;
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+}
+#sidebar-brand .brand-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sidebar-active);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+#sidebar-brand .brand-report-title {
+  font-size: 11px;
+  color: var(--sidebar-text);
+  margin-top: 4px;
+  line-height: 1.4;
+}
+#toc { padding: 8px 0 24px; }
+.toc-entry {
+  border-left: 3px solid transparent;
+  transition: border-color 0.15s;
+}
+.toc-entry.active { border-left-color: var(--sidebar-active); }
+.toc-entry-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 4px 10px;
+  user-select: none;
+}
+.toc-entry.has-children > .toc-entry-header { cursor: pointer; }
+.toc-entry-header a {
+  flex: 1;
+  color: var(--sidebar-text);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.15s;
+}
+.toc-entry-header a:hover,
+.toc-entry.active > .toc-entry-header a { color: var(--sidebar-active); }
+/* Per-level visual nesting + sizing.
+   The chevron slot is always reserved (fixed width below), so increments here
+   are added strictly on top of that — making each level a clear step deeper. */
+.toc-entry.level-1 > .toc-entry-header { padding-left: 8px; }
+.toc-entry.level-2 > .toc-entry-header { padding-left: 22px; }
+.toc-entry.level-3 > .toc-entry-header { padding-left: 36px; }
+.toc-entry.level-4 > .toc-entry-header { padding-left: 50px; }
+.toc-entry.level-5 > .toc-entry-header { padding-left: 64px; }
+.toc-entry.level-6 > .toc-entry-header { padding-left: 78px; }
+.toc-entry.level-1 > .toc-entry-header a,
+.toc-entry.level-2 > .toc-entry-header a {
+  font-size: 12px;
+  font-weight: 500;
+}
+.toc-entry.level-3 > .toc-entry-header a,
+.toc-entry.level-4 > .toc-entry-header a,
+.toc-entry.level-5 > .toc-entry-header a,
+.toc-entry.level-6 > .toc-entry-header a { font-size: 11px; }
+.toc-chevron {
+  font-size: 9px;
+  color: var(--sidebar-text);
+  transition: transform 0.2s;
+  flex-shrink: 0;
+  display: inline-block;
+  width: 9px;
+}
+.toc-chevron.open { transform: rotate(90deg); }
+.toc-children { display: block; }
+.toc-children.collapsed { display: none; }
+
+/* ── Main content area ────────────────────────────────────────── */
+#main {
+  margin-left: 240px;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Topbar ───────────────────────────────────────────────────── */
+#topbar {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  background: var(--white);
+  border-bottom: 1px solid var(--border);
+  height: 46px;
+  display: flex;
+  align-items: center;
+  padding: 0 32px;
+  gap: 16px;
+}
+#topbar-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--navy);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+#topbar-meta {
+  font-size: 11px;
+  color: #A0AEC0;
+  white-space: nowrap;
+}
+.topbar-btn {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--slate);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
+}
+.topbar-btn:hover { background: var(--light); }
+.topbar-btn.active { background: var(--teal); color: var(--white); border-color: var(--teal); }
+
+/* ── Report header banner ─────────────────────────────────────── */
+#report-top {
+  background: var(--white);
+  border-bottom: 1px solid var(--border);
+  padding: 32px 48px 24px;
+}
+#report-top h1 {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--navy);
+  margin-bottom: 6px;
+}
+#report-top .report-subtitle {
+  font-size: 15px;
+  color: var(--slate);
+  margin-bottom: 12px;
+}
+#report-top .report-meta {
+  font-size: 12px;
+  color: #A0AEC0;
+}
+
+/* ── Content wrapper ──────────────────────────────────────────── */
+#content {
+  max-width: 1200px;
+  width: 100%;
+  padding: 32px 48px 64px;
+}
+
+/* ── Section blocks ───────────────────────────────────────────── */
+.report-section {
+  scroll-margin-top: 60px;
+  margin-bottom: 8px;
+}
+.section-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s;
+}
+.report-section.level-1 .section-header { border-left: 3px solid #5A6478; }
+.report-section.level-2 .section-header { border-left: 3px solid var(--navy); }
+.report-section.level-3 .section-header { border-left: 3px solid var(--teal); margin-left: 16px; }
+.section-header:hover { background: #F0F4FF; }
+.section-title {
+  flex: 1;
+  font-weight: 600;
+  color: var(--navy);
+}
+.report-section.level-1 .section-title { font-size: 16px; }
+.report-section.level-3 .section-title { font-size: 13px; color: var(--slate); }
+.section-expand-icon {
+  font-size: 10px;
+  color: #A0AEC0;
+  transition: transform 0.2s;
+}
+.section-expand-icon.open { transform: rotate(90deg); }
+.hdr-nav-btns { display: flex; gap: 4px; }
+.hdr-icon-btn {
+  font-size: 13px;
+  color: #A0AEC0;
+  text-decoration: none;
+  padding: 2px 5px;
+  border-radius: 3px;
+  transition: color 0.15s, background 0.15s;
+  line-height: 1;
+}
+.hdr-icon-btn:hover { color: var(--teal); background: var(--light); }
+
+.section-body { display: none; }
+.section-body.open { display: block; }
+.section-content {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-top: none;
+  border-radius: 0 0 6px 6px;
+  padding: 24px 28px;
+  margin-left: 0;
+}
+.report-section.level-3 .section-content { margin-left: 16px; }
+
+/* ── Typography inside sections ──────────────────────────────── */
+/* Heading inside a markdown block whose level matches the section header is hidden */
+.section-content h1 { display: none; }
+.section-content h2 { display: none; }
+.section-content h3 { display: none; }
+.section-content h4 { display: none; }
+.section-content h5 { display: none; }
+.section-content h6 { display: none; }
+
+/* Inline subsections (H4-H6): no collapse chrome, just an anchored heading + content */
+.report-subsection {
+  scroll-margin-top: 60px;
+  margin: 16px 0 8px 0;
+}
+.report-subsection.level-4 { margin-left: 32px; }
+.report-subsection.level-5 { margin-left: 48px; }
+.report-subsection.level-6 { margin-left: 64px; }
+.subsection-title {
+  font-weight: 600;
+  color: var(--navy);
+  padding: 6px 0 4px 12px;
+  border-left: 2px solid var(--border);
+}
+.report-subsection.level-4 .subsection-title { font-size: 13px; }
+.report-subsection.level-5 .subsection-title { font-size: 12px; color: var(--slate); }
+.report-subsection.level-6 .subsection-title {
+  font-size: 11px;
+  color: var(--slate);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.subsection-content {
+  padding: 4px 0 8px 12px;
+}
+
+/* Preamble: pre-heading content rendered inline at the top of the body */
+#preamble {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 20px 24px;
+  margin-bottom: 16px;
+}
+#preamble p { margin-bottom: 12px; }
+#preamble ul, #preamble ol { padding-left: 20px; margin-bottom: 12px; }
+#preamble li { margin-bottom: 4px; }
+#preamble strong { font-weight: 600; }
+#preamble a { color: var(--teal); }
+.section-content p { margin-bottom: 12px; }
+.section-content ul, .section-content ol {
+  padding-left: 20px;
+  margin-bottom: 12px;
+}
+.section-content li { margin-bottom: 4px; }
+.section-content a { color: var(--teal); }
+.section-content strong { font-weight: 600; }
+.section-content em { font-style: italic; }
+.section-content hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 20px 0;
+}
+code.inline-code {
+  font-family: 'Consolas', 'Monaco', monospace;
+  font-size: 12px;
+  background: #F0F4F8;
+  padding: 1px 5px;
+  border-radius: 3px;
+  color: #C53030;
+}
+
+/* ── Callout boxes ────────────────────────────────────────────── */
+.callout {
+  border-left: 4px solid;
+  border-radius: 4px;
+  padding: 12px 16px;
+  margin: 12px 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.callout-label {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin-bottom: 4px;
+  opacity: 0.75;
+}
+.callout-info    { border-color: var(--info-border); background: var(--info-bg); }
+.callout-tip     { border-color: var(--info-border); background: var(--info-bg); }
+.callout-warning { border-color: var(--warn-border); background: var(--warn-bg); }
+.callout-critical{ border-color: var(--crit-border); background: var(--crit-bg); }
+
+/* ── Figures ──────────────────────────────────────────────────── */
+.figure-wrap {
+  text-align: center;
+  margin: 16px 0;
+}
+.report-figure {
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.figure-caption {
+  font-size: 12px;
+  color: #718096;
+  font-style: italic;
+  margin-top: 6px;
+}
+
+/* ── Tables (markdown + dataframe) ───────────────────────────── */
+.section-content table,
+table.dataframe {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 16px 0;
+  font-size: 13px;
+}
+/* Wide DataFrames: scroll horizontally instead of getting crushed */
+.table-wrap {
+  overflow-x: auto;
+  margin: 16px 0;
+  max-width: 100%;
+}
+.table-wrap > table.dataframe {
+  width: auto;
+  min-width: 100%;
+  margin: 0;
+}
+.section-content th,
+table.dataframe th {
+  background: var(--light);
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 2px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--slate);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.section-content th[data-sort]:hover { color: var(--teal); }
+th.sort-asc::after  { content: ' \25B2'; font-size: 9px; }
+th.sort-desc::after { content: ' \25BC'; font-size: 9px; }
+.section-content td,
+table.dataframe td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.section-content tr:last-child td,
+table.dataframe tr:last-child td { border-bottom: none; }
+.section-content tr:nth-child(even) td,
+table.dataframe tr:nth-child(even) td { background: #FAFBFC; }
+.section-content tr:hover td,
+table.dataframe tr:hover td { background: #EDF2F7; }
+
+/* ── Syntax-highlighted code blocks ──────────────────────────── */
+.code-block {
+  background: #F8F9FA;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 12px 16px;
+  margin: 12px 0;
+  overflow-x: auto;
+}
+.code-block pre { margin: 0; }
+.code-block code { font-family: 'Consolas', 'Monaco', monospace; font-size: 12px; }
+{{ pygments_css }}
+
+/* ── Issues-only filter ───────────────────────────────────────── */
+body.issues-only .report-section.no-callouts { display: none; }
+
+/* ── Print styles ─────────────────────────────────────────────── */
+@media print {
+  #sidebar  { display: none; }
+  #topbar   { display: none; }
+  #main     { margin-left: 0; }
+  #content  { max-width: 100%; padding: 16px; }
+  .section-body { display: block !important; }
+  .hdr-nav-btns { display: none; }
+  .callout  { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════════ SIDEBAR -->
+<aside id="sidebar">
+  <div id="sidebar-brand">
+    <div class="brand-name">nb2report</div>
+    <div class="brand-report-title">{{ title | e }}</div>
+  </div>
+  <nav id="toc">
+    {% for item in toc %}{{ render_toc_entry(item) }}{% endfor %}
+  </nav>
+</aside>
+
+<!-- ═══════════════════════════════════════════════════════════ MAIN -->
+<div id="main">
+
+  <!-- Topbar -->
+  <div id="topbar">
+    <div id="topbar-title">{{ title | e }}</div>
+    <div id="topbar-meta">
+      {% if author %}{{ author | e }} &middot; {% endif %}{{ generated_date }} &middot; {{ notebook_filename | e }}
+    </div>
+    <button class="topbar-btn" id="btn-global-toggle" onclick="toggleGlobal(this)">+ Expand All</button>
+    <button class="topbar-btn" id="btn-issues" onclick="toggleIssuesOnly(this)">Issues Only</button>
+  </div>
+
+  <!-- Report header -->
+  <div id="report-top">
+    <h1>{{ title | e }}</h1>
+    {% if subtitle %}<div class="report-subtitle">{{ subtitle | e }}</div>{% endif %}
+    <div class="report-meta">
+      {% if author %}{{ author | e }} &middot; {% endif %}
+      Generated {{ generated_date }} &middot; {{ notebook_filename | e }}
+    </div>
+  </div>
+
+  {% if preamble %}
+  <div id="preamble">
+    {{ render_blocks(preamble) }}
+  </div>
+  {% endif %}
+
+  <!-- Sections -->
+  <div id="content">
+    {% for section in sections %}{{ render_section(section) }}{% endfor %}
+  </div>
+
+</div><!-- /#main -->
+
+<script>
+// ── Navigation ────────────────────────────────────────────────────────────────
+function jumpTo(id) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  // Open every ancestor section body so the target is visible.
+  var ancestor = el.parentElement;
+  while (ancestor) {
+    if (ancestor.classList && ancestor.classList.contains('report-section')) {
+      openSection(ancestor.id);
+    }
+    ancestor = ancestor.parentElement;
+  }
+  // Open the target itself if it's a collapsible section.
+  var body = document.getElementById('body-' + id);
+  if (body && !body.classList.contains('open')) openSection(id);
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// ── Section expand/collapse ───────────────────────────────────────────────────
+function openSection(id) {
+  var body = document.getElementById('body-' + id);
+  var icon = document.getElementById('icon-' + id);
+  if (!body) return;
+  body.classList.add('open');
+  if (icon) icon.classList.add('open');
+}
+
+function closeSection(id) {
+  var body = document.getElementById('body-' + id);
+  var icon = document.getElementById('icon-' + id);
+  if (!body) return;
+  body.classList.remove('open');
+  if (icon) icon.classList.remove('open');
+}
+
+function toggleSection(id, evt) {
+  if (evt) evt.stopPropagation();
+  var body = document.getElementById('body-' + id);
+  if (!body) return;
+  if (body.classList.contains('open')) {
+    closeSection(id);
+  } else {
+    openSection(id);
+  }
+  syncGlobalButton();
+}
+
+// ── Global expand / collapse all ─────────────────────────────────────────────
+function toggleGlobal(btn) {
+  var bodies = document.querySelectorAll('.section-body');
+  var anyOpen = Array.from(bodies).some(function(b) { return b.classList.contains('open'); });
+  document.querySelectorAll('.report-section').forEach(function(sec) {
+    if (anyOpen) closeSection(sec.id);
+    else openSection(sec.id);
+  });
+  btn.textContent = anyOpen ? '+ Expand All' : '- Collapse All';
+}
+
+function syncGlobalButton() {
+  var btn = document.getElementById('btn-global-toggle');
+  if (!btn) return;
+  var anyOpen = Array.from(document.querySelectorAll('.section-body')).some(function(b) {
+    return b.classList.contains('open');
+  });
+  btn.textContent = anyOpen ? '- Collapse All' : '+ Expand All';
+}
+
+// ── Issues-only filter ────────────────────────────────────────────────────────
+function toggleIssuesOnly(btn) {
+  document.body.classList.toggle('issues-only');
+  btn.classList.toggle('active');
+  btn.textContent = btn.classList.contains('active') ? 'Show All' : 'Issues Only';
+}
+
+// ── Sidebar TOC toggle ────────────────────────────────────────────────────────
+function tocToggle(id, evt) {
+  if (evt) evt.stopPropagation();
+  var children = document.getElementById('toc-children-' + id);
+  var chev = document.getElementById('chev-' + id);
+  if (!children) return;
+  children.classList.toggle('collapsed');
+  if (chev) chev.classList.toggle('open');
+}
+
+// ── Sortable tables ───────────────────────────────────────────────────────────
+var _sortState = {};
+
+function initSortableTables() {
+  document.querySelectorAll('table').forEach(function(table) {
+    var ths = table.querySelectorAll('thead th');
+    ths.forEach(function(th, idx) {
+      // Make all th in markdown tables sortable; dataframe tables too
+      th.setAttribute('data-sort', th.getAttribute('data-sort') || 'str');
+      th.style.cursor = 'pointer';
+      th.onclick = function() { sortTable(th, table, idx); };
+    });
+  });
+}
+
+function sortTable(th, table, colIdx) {
+  var id = table.id || (table.id = 'tbl-' + Math.random().toString(36).slice(2));
+  var sortType = th.getAttribute('data-sort') || 'str';
+  var prev = _sortState[id] || { col: -1, dir: 0 };
+  var dir = (prev.col === colIdx && prev.dir === 1) ? -1 : 1;
+  _sortState[id] = { col: colIdx, dir: dir };
+
+  table.querySelectorAll('thead th').forEach(function(h) {
+    h.classList.remove('sort-asc', 'sort-desc');
+  });
+  th.classList.add(dir === 1 ? 'sort-asc' : 'sort-desc');
+
+  var tbody = table.querySelector('tbody');
+  if (!tbody) return;
+  var rows = Array.from(tbody.querySelectorAll('tr'));
+  rows.sort(function(a, b) {
+    var ac = a.querySelectorAll('td')[colIdx];
+    var bc = b.querySelectorAll('td')[colIdx];
+    var av = (ac ? (ac.getAttribute('data-val') || ac.textContent || '') : '').trim();
+    var bv = (bc ? (bc.getAttribute('data-val') || bc.textContent || '') : '').trim();
+    var cmp;
+    if (sortType === 'num') {
+      cmp = (parseFloat(av) || 0) - (parseFloat(bv) || 0);
+    } else {
+      cmp = av.localeCompare(bv, undefined, { numeric: true, sensitivity: 'base' });
+    }
+    return cmp * dir;
+  });
+  rows.forEach(function(r) { tbody.appendChild(r); });
+}
+
+// ── Scroll spy ────────────────────────────────────────────────────────────────
+function initScrollSpy() {
+  var observer = new IntersectionObserver(function(entries) {
+    entries.forEach(function(entry) {
+      if (!entry.isIntersecting) return;
+      var id = entry.target.id;
+      document.querySelectorAll('.toc-entry').forEach(function(c) { c.classList.remove('active'); });
+      var tocItem = document.getElementById('toc-' + id);
+      if (tocItem) tocItem.classList.add('active');
+    });
+  }, { rootMargin: '-50px 0px -80% 0px' });
+
+  document.querySelectorAll('.report-section, .report-subsection').forEach(function(sec) {
+    observer.observe(sec);
+  });
+}
+
+// ── DOMContentLoaded ──────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', function() {
+  // Auto-expand sections with warning or critical callouts
+  document.querySelectorAll('.report-section').forEach(function(sec) {
+    if (sec.querySelector('.callout-warning, .callout-critical')) {
+      openSection(sec.id);
+    }
+  });
+  syncGlobalButton();
+  initScrollSpy();
+  initSortableTables();
+});
+</script>
+
+</body>
+</html>

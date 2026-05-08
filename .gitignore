@@ -43,3 +43,6 @@ Thumbs.db
 # ── Generated reports (these are outputs, not source) ─────────────
 *.html
 !nb2report/templates/*.html.j2
+# ...except GitHub Pages demo outputs
+!docs/
+!docs/*.html

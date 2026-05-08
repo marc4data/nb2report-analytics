@@ -1,28 +1,30 @@
 # nb2report
 
-Convert a Jupyter notebook into a polished, self-contained HTML report — no code visible, just the story.
+Convert a Jupyter notebook into a polished, self-contained HTML report — no code visible, just the data story.
 
 Strips all code cells, renders markdown as narrative prose, and embeds matplotlib/seaborn figures inline as base64 images. Output is a single `.html` file you can email, host on S3, or open from disk with no dependencies.
+
+Built for analytics engineers who want stakeholder-ready output from their EDA notebooks without rewriting them as separate documents.
 
 ---
 
 ## Installation
 
-This project uses the virtual environment already configured in the `ai_orchestrator_claude` workspace.
-
 ```bash
-# From the ai_orchestrator_claude project root
-source .venv/bin/activate
+# From the repo root, in your Python ≥ 3.9 environment
+pip install -e .
 
-# Install nb2report in editable/dev mode (run once)
-pip install -e nb2report/
-```
-
-To confirm installation worked:
-
-```bash
+# Verify
 nb2report --version
 # nb2report 0.1.0
+```
+
+For development:
+
+```bash
+git clone https://github.com/marc4data/nb2report-analytics.git
+cd nb2report-analytics
+pip install -e .
 ```
 
 ---
@@ -30,22 +32,11 @@ nb2report --version
 ## Basic Usage
 
 ```bash
-# Activate the venv first (if not already active)
-source .venv/bin/activate
-
-# Convert a notebook — output file written next to the notebook
 nb2report path/to/notebook.ipynb
-nb2report /Users/marcalexander/projects/ai_orchestrator_claude/portfolio_nyc_tlc/notebooks/eda_fct_trips.ipynb
+# Writes: path/to/notebook_YYYY-MM-DD.html (lowercase)
 ```
 
-The output file is named `{notebook-stem}_{date}.html` and written to the same folder as the notebook.
-
-**Example:**
-
-```bash
-nb2report portfolio_nyc_tlc/notebooks/eda_fct_trips.ipynb
-# Writes: portfolio_nyc_tlc/notebooks/eda_fct_trips_2026-04-16.html
-```
+The output file is named `{notebook-stem-lowercased}_{date}.html` and written next to the source notebook.
 
 ---
 
@@ -58,13 +49,16 @@ Arguments:
   notebook.ipynb          Path to the input Jupyter notebook
 
 Options:
-  -o, --output PATH       Output HTML file path (default: {stem}_{date}.html next to notebook)
+  -o, --output PATH       Output HTML file path
+                          (default: {stem-lowercased}_{date}.html next to notebook)
   --title TEXT            Report title shown in header and browser tab
-                          (default: notebook filename, prettified)
+                          (default: notebook's first H1, or prettified filename)
   --author TEXT           Author name shown in topbar and report header
   --subtitle TEXT         One-line subtitle shown below the report title
   --include-stdout        Include plain text (stdout) outputs from code cells
                           (default: stdout is hidden; figures and tables always included)
+  --toc-depth N           Maximum heading level shown in the sidebar TOC
+                          (1-6, default 6 = all). Body always shows every level.
   --version               Show version and exit
   -h, --help              Show help
 ```
@@ -74,17 +68,19 @@ Options:
 ## Examples
 
 ```bash
-# Custom title, author, and output path
+# Auto-detected title from notebook's first H1, custom author
+nb2report eda_trips.ipynb --author "Marc Alexander"
+
+# Override the title and write somewhere specific
 nb2report eda_trips.ipynb \
   --title "NYC Taxi EDA Report" \
-  --author "Marc Alexander" \
   -o reports/trips_eda.html
 
-# Include printed text outputs (print() statements from code cells)
+# Include stdout outputs (print() statements from code cells)
 nb2report analysis.ipynb --include-stdout
 
-# Write output to a specific folder
-nb2report notebook.ipynb -o ~/Desktop/my_report.html
+# Limit sidebar TOC to top two heading levels (body still shows all)
+nb2report deep_analysis.ipynb --toc-depth 2
 ```
 
 ---
@@ -93,18 +89,34 @@ nb2report notebook.ipynb -o ~/Desktop/my_report.html
 
 | Content | Default behavior |
 |---|---|
-| Markdown cells | Always included — rendered as narrative prose |
+| Markdown cells | Always rendered as narrative prose |
 | Code cell source | Always hidden — reports are for audiences, not reviewers |
-| Matplotlib / Seaborn figures | Included — embedded as base64 PNG (no external files) |
-| DataFrame table outputs | Included — rendered as sortable HTML tables |
-| stdout / print() output | Excluded by default — enable with `--include-stdout` |
+| Figures (matplotlib/seaborn PNG, SVG) | Embedded as base64 — no external image files |
+| DataFrame outputs | Rendered as sortable HTML tables; wide tables scroll horizontally |
+| `display(HTML(...))` from code cells | Captured and rendered verbatim |
+| `display(Markdown(...))` from code cells | Captured; headings inside trigger new sections |
+| stdout / `print()` | Excluded by default — enable with `--include-stdout` |
 | Errors | Always excluded |
 
 ---
 
-## Notebook Authoring Hints
+## Notebook Authoring
 
-Place these comments anywhere in a **markdown cell** to control the figure that follows it:
+### Title and intro
+- The notebook's first `# H1` line is auto-detected as the report title (CLI `--title` overrides).
+- Markdown that appears before the first heading is rendered as a top-of-document intro block.
+
+### Section hierarchy
+- Headings `H1` through `H6` are all captured. The natural notebook hierarchy maps directly to the report.
+- `H1`–`H3` render as collapsible sections with chevrons.
+- `H4`–`H6` render as inline anchored sub-sections (still navigable in the TOC).
+- Sections nest as a tree — collapsing a parent hides the entire subtree.
+
+### Headings from code cells
+A code cell that emits a heading via `display(Markdown('### Foo'))` opens a new section, just like a markdown cell would. Useful for helper functions like `profile()` that emit multiple subsection headers from a single call.
+
+### Directives
+Place these comments anywhere in a markdown cell to control the figure that follows:
 
 ```markdown
 <!-- no-chart -->
@@ -116,19 +128,15 @@ Suppresses the next figure output from being included in the report.
 ```
 Adds a caption below the next embedded figure.
 
----
-
-## Report Features
-
-- **Sidebar TOC** — auto-generated from `##` and `###` headings; highlights active section as you scroll
-- **Expand / Collapse** — each section is independently collapsible; topbar button collapses or expands all
-- **Issues Only** — topbar toggle hides all sections that contain no warning or critical callouts
-- **Sortable tables** — click any column header to sort
-- **Callout boxes** — blockquotes using GitHub alert syntax render as styled callout boxes:
+### Callouts
+Blockquotes using GitHub alert syntax render as styled callout boxes:
 
 ```markdown
 > [!NOTE]
 > Informational message.
+
+> [!TIP]
+> Useful tip.
 
 > [!WARNING]
 > Something needs attention.
@@ -137,7 +145,20 @@ Adds a caption below the next embedded figure.
 > Critical issue — action required.
 ```
 
-- **Print-ready** — sidebar hides, all sections expand automatically when printing
+The "Issues Only" topbar toggle hides any section whose subtree contains no warning or critical callouts.
+
+---
+
+## Report Features
+
+- **Auto-title** — pulled from the notebook's first H1, with the rest of the body kept clean.
+- **Sidebar TOC** — tree-nested by heading level; collapse / expand at every level.
+- **Scroll-spy** — sidebar highlights the section currently in view as you scroll.
+- **Cascading collapse** — collapsing a parent hides its entire subtree.
+- **Issues Only** — topbar toggle filters to sections containing warning/critical callouts.
+- **Sortable DataFrame tables** — click any column header to sort.
+- **Wide-table scroll** — tables wider than the content column get a horizontal scrollbar.
+- **Print-ready** — sidebar hides, all sections expand for clean printed output.
 
 ---
 
@@ -150,11 +171,11 @@ nb2report/
 │   ├── cli.py            # CLI entry point (argparse)
 │   ├── parser.py         # Reads .ipynb, groups cells into sections
 │   ├── renderer.py       # Markdown → HTML (mistune), callout detection
-│   ├── builder.py        # _build_report_context() — pure function, no I/O
-│   ├── template.py       # render_report() — calls builder + Jinja2
-│   ├── highlight.py      # Pygments syntax highlighting for code blocks
+│   ├── builder.py        # Pure function — assembles the Jinja2 context dict
+│   ├── template.py       # render_report() — calls builder + Jinja2, writes HTML
+│   ├── highlight.py      # Pygments syntax highlighting for fenced code blocks
 │   └── templates/
-│       └── report.html.j2   # Jinja2 template — layout, sidebar, CSS, JS
+│       └── report.html.j2   # Single Jinja2 template — layout, sidebar, CSS, JS
 ├── tests/
 │   ├── fixtures/            # Sample notebooks for testing
 │   └── test_*.py
@@ -173,7 +194,12 @@ nb2report/
 | `Pygments` | Syntax highlighting for code blocks in markdown |
 | `Jinja2` | HTML templating |
 
-No matplotlib, pandas, or Jupyter runtime required — the tool reads pre-rendered outputs already stored in the notebook JSON.
+No matplotlib, pandas, or Jupyter runtime is required — the tool reads pre-rendered outputs already stored in the notebook JSON.
 
 **Python:** ≥ 3.9
 
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
